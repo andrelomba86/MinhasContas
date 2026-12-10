@@ -1,1 +1,1 @@
-# Regras de ofuscação do Finn.
+# Regras de ofuscação do Minhas contas.

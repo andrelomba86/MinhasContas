@@ -9,7 +9,7 @@ plugins {
 }
 
 android {
-    namespace = "br.com.finn"
+    namespace = "br.com.minhascontas"
     compileSdk = 36
 
     defaultConfig {

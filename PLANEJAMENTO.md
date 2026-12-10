@@ -7,7 +7,8 @@ Aplicativo Android nativo para controlar **dívidas e pagamentos a realizar**, c
 - dívida única ou recorrente (mensal/anual, sem data de fim);
 - data de vencimento;
 - antecedência de aviso configurável por dívida, com padrão global;
-- notificação com ação **“Já paguei”**, sem abrir o app;
+- opção de desativar notificações individualmente por dívida;
+- notificação com ação **“Marcar pago”**, sem abrir o app;
 - tela inicial com visualização em **Lista** (próximos 30 dias) e **Mensal** (calendário);
 - valor da dívida atualizável, preservando o histórico de valores anteriores.
 
@@ -179,7 +180,7 @@ horaDoLembrete = notificationTime
 
 ### Pagamento
 
-- **“Já paguei”** marca a ocorrência específica como `PAID` com `paidAt = agora`.
+- **“Marcar pago”** marca a ocorrência específica como `PAID` com `paidAt = agora`.
 - A operação deve ser **idempotente**: se já estiver paga, apenas cancela a notificação.
 - Em recorrentes, a próxima ocorrência é criada/agendada imediatamente.
 - Permitir **desfazer** o pagamento no app e, se possível, na própria notificação.
@@ -243,11 +244,11 @@ Registrar receptores para:
 ```text
 Título: Vence em 3 dias: Empréstimo banco
 Texto:  Vencimento: 10/12/2026 • R$ 250,00
-Ações:  [Já paguei]  [Abrir]
+Ações:  [Marcar pago]  [Abrir]
 ```
 
 - Toque abre o detalhe da dívida.
-- Ação **“Já paguei”** usa `PendingIntent` explícito, imutável e receiver não exportado.
+- Ação **“Marcar pago”** usa `PendingIntent` explícito, imutável e receiver não exportado.
 - O receptor valida a ocorrência, grava o pagamento via `goAsync()` + coroutine,
   cancela a notificação e reagenda.
 - Canal de alta importância para lembretes; canal silencioso para confirmações.
@@ -265,7 +266,7 @@ Ações:  [Já paguei]  [Abrir]
 - **Atrasadas:** seção separada no topo, pois não devem desaparecer da tela.
 - Ordenação por vencimento dentro de cada seção.
 - Pagos ficam ocultos por padrão, com opção “Mostrar pagos” para exibi-los atenuados.
-- Ação “Já paguei” disponível em cada item.
+- Ação “Marcar pago” disponível em cada item.
 - FAB “Nova dívida”.
 
 ```text
@@ -373,7 +374,7 @@ fallback e orientação ao usuário.
 
 - DAOs e migrações do Room.
 - Persistência das configurações.
-- Receiver de “Já paguei”.
+- Receiver de “Marcar pago”.
 - Reagendamento após boot e mudança de horário.
 - Testes Compose dos fluxos principais.
 
@@ -389,7 +390,7 @@ fallback e orientação ao usuário.
 1. Criar dívida única, mensal e anual.
 2. Aplicar antecedência específica ou padrão global.
 3. Notificar na data calculada.
-4. “Já paguei” funciona sem abrir o app.
+4. “Marcar pago” funciona sem abrir o app.
 5. Recorrente agenda automaticamente o próximo vencimento após pagamento.
 6. Lembretes sobrevivem a reinício e mudança de fuso.
 7. Atrasos e pagamentos são exibidos corretamente.
@@ -409,7 +410,7 @@ fallback e orientação ao usuário.
 | 0. Fundação | Projeto Gradle, Compose, Hilt, Room, DataStore, navegação | 1–2 dias |
 | 1. Dívidas | CRUD, formulário, lista, validações, histórico de valor | 4 dias |
 | 2. Ocorrências | Recorrência, geração, pagamento, desfazer, projeções | 3 dias |
-| 3. Lembretes | AlarmManager, notificações, ação “Já paguei”, boot/fuso | 4–5 dias |
+| 3. Lembretes | AlarmManager, notificações, ação “Marcar pago”, boot/fuso | 4–5 dias |
 | 4. Início | Lista de 30 dias + calendário mensal + persistência da visão | 3 dias |
 | 5. Configurações | Padrões, permissões, onboarding, tela bloqueada | 2 dias |
 | 6. Qualidade | Testes, acessibilidade, ajustes de UX, correções | 3 dias |
@@ -460,7 +461,7 @@ Concluído nesta primeira etapa:
 - [x] Detalhe com pagamento, desfazer, alteração de valor e histórico.
 - [x] Configurações de antecedência padrão, horário do lembrete, privacidade e teste de notificação.
 - [x] Testes unitários do cálculo de recorrência.
-- [x] AlarmManager, notificações e ação "Já paguei".
+- [x] AlarmManager, notificações e ação "Marcar pago".
 - [x] Reagendamento em boot, mudança de fuso e atualização do app.
 - [x] WorkManager de reconciliação.
 - [x] Estado e atalhos das permissões do Android nas configurações.
