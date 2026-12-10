@@ -1,0 +1,187 @@
+package br.com.finn.data.repository
+
+import androidx.room.withTransaction
+import br.com.finn.data.local.AppDatabase
+import br.com.finn.data.local.DebtAmountHistoryEntity
+import br.com.finn.data.local.DebtEntity
+import br.com.finn.data.local.OccurrenceEntity
+import br.com.finn.data.local.toDomain
+import br.com.finn.data.local.toEntity
+import br.com.finn.domain.model.Debt
+import br.com.finn.domain.model.DebtAmountChange
+import br.com.finn.domain.model.Occurrence
+import br.com.finn.domain.model.OccurrenceStatus
+import br.com.finn.domain.model.Recurrence
+import br.com.finn.domain.recurrence.RecurrenceCalculator
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class DebtRepository @Inject constructor(
+    private val database: AppDatabase,
+    private val clock: Clock,
+) {
+    private val debtDao = database.debtDao()
+    private val occurrenceDao = database.occurrenceDao()
+    private val historyDao = database.amountHistoryDao()
+
+    fun observeActiveDebts(): Flow<List<Debt>> =
+        debtDao.observeActive().map { debts -> debts.map { it.toDomain() } }
+
+    fun observeDebt(id: String): Flow<Debt?> =
+        debtDao.observeById(id).map { it?.toDomain() }
+
+    fun observeOccurrences(): Flow<List<Occurrence>> =
+        occurrenceDao.observeAll().map { items -> items.map { it.toDomain() } }
+
+    fun observeOccurrencesForDebt(debtId: String): Flow<List<Occurrence>> =
+        occurrenceDao.observeByDebt(debtId).map { items -> items.map { it.toDomain() } }
+
+    fun observeAmountHistory(debtId: String): Flow<List<DebtAmountChange>> =
+        historyDao.observeByDebt(debtId).map { items -> items.map { it.toDomain() } }
+
+    suspend fun getDebt(id: String): Debt? = debtDao.getById(id)?.toDomain()
+
+    suspend fun createDebt(
+        title: String,
+        creditor: String?,
+        amountCents: Long?,
+        recurrence: Recurrence,
+        firstDueDate: LocalDate,
+        leadDaysOverride: Int?,
+        notes: String?,
+    ): String {
+        val now = Instant.now(clock)
+        val id = UUID.randomUUID().toString()
+        val debt = DebtEntity(
+            id = id,
+            title = title.trim(),
+            creditor = creditor?.trim()?.takeIf { it.isNotBlank() },
+            amountCents = amountCents,
+            recurrence = recurrence,
+            firstDueDate = firstDueDate,
+            leadDaysOverride = leadDaysOverride,
+            notes = notes?.trim()?.takeIf { it.isNotBlank() },
+            archived = false,
+            createdAt = now,
+            updatedAt = now,
+        )
+        database.withTransaction {
+            debtDao.insert(debt)
+            ensureOccurrencesForDebt(debt.toDomain())
+        }
+        return id
+    }
+
+    suspend fun changeAmount(debtId: String, newAmountCents: Long?) {
+        database.withTransaction {
+            val entity = debtDao.getById(debtId) ?: return@withTransaction
+            if (entity.amountCents == newAmountCents) return@withTransaction
+            val now = Instant.now(clock)
+            historyDao.insert(
+                DebtAmountHistoryEntity(
+                    debtId = debtId,
+                    previousAmountCents = entity.amountCents,
+                    newAmountCents = newAmountCents,
+                    changedAt = now,
+                ),
+            )
+            debtDao.update(
+                entity.copy(
+                    amountCents = newAmountCents,
+                    updatedAt = now,
+                ),
+            )
+            occurrenceDao.updatePendingAmount(
+                debtId = debtId,
+                amountCents = newAmountCents,
+                fromDate = LocalDate.now(clock),
+            )
+        }
+    }
+
+    suspend fun markPaid(occurrenceId: Long) {
+        val occurrence = occurrenceDao.getById(occurrenceId) ?: return
+        occurrenceDao.markPaid(occurrenceId, Instant.now(clock))
+        val debt = debtDao.getById(occurrence.debtId) ?: return
+        ensureOccurrencesForDebt(debt.toDomain())
+    }
+
+    suspend fun markPending(occurrenceId: Long) {
+        val occurrence = occurrenceDao.getById(occurrenceId) ?: return
+        occurrenceDao.markPending(occurrenceId)
+        val debt = debtDao.getById(occurrence.debtId) ?: return
+        ensureOccurrencesForDebt(debt.toDomain())
+    }
+
+    suspend fun materializeOccurrence(debtId: String, dueDate: LocalDate): Long? {
+        val debt = debtDao.getById(debtId)?.toDomain() ?: return null
+        val periodKey = RecurrenceCalculator.periodKey(debt.recurrence, dueDate)
+        val existing = occurrenceDao.getByPeriod(debtId, periodKey)
+        if (existing != null) return existing.id
+        val inserted = occurrenceDao.insertAll(
+            listOf(
+                OccurrenceEntity(
+                    debtId = debtId,
+                    periodKey = periodKey,
+                    dueDate = dueDate,
+                    amountCentsSnapshot = debt.amountCents,
+                    status = OccurrenceStatus.PENDING,
+                    paidAt = null,
+                    notifiedAt = null,
+                ),
+            ),
+        )
+        return inserted.firstOrNull()?.takeIf { it > 0 }
+            ?: occurrenceDao.getByPeriod(debtId, periodKey)?.id
+    }
+
+    suspend fun archiveDebt(debtId: String) {
+        debtDao.setArchived(debtId, archived = true, updatedAt = Instant.now(clock))
+    }
+
+    suspend fun deleteDebt(debtId: String) {
+        debtDao.delete(debtId)
+    }
+
+    suspend fun ensureAllOccurrences() {
+        val throughDate = LocalDate.now(clock).plusDays(31)
+        val debts = debtDao.getAllActive()
+        debts.forEach { ensureOccurrencesForDebt(it.toDomain(), throughDate) }
+    }
+
+    suspend fun ensureOccurrencesForDebt(
+        debt: Debt,
+        throughDate: LocalDate = LocalDate.now(clock).plusDays(31),
+    ) {
+        if (debt.archived) return
+        val existingKeys = occurrenceDao.getPeriodKeys(debt.id).toSet()
+        val dueDates = RecurrenceCalculator.occurrencesThrough(debt, throughDate)
+        val missing = dueDates
+            .map { dueDate ->
+                val key = RecurrenceCalculator.periodKey(debt.recurrence, dueDate)
+                key to dueDate
+            }
+            .filterNot { (key, _) -> key in existingKeys }
+            .map { (key, dueDate) ->
+                OccurrenceEntity(
+                    debtId = debt.id,
+                    periodKey = key,
+                    dueDate = dueDate,
+                    amountCentsSnapshot = debt.amountCents,
+                    status = OccurrenceStatus.PENDING,
+                    paidAt = null,
+                    notifiedAt = null,
+                )
+            }
+        if (missing.isNotEmpty()) {
+            occurrenceDao.insertAll(missing)
+        }
+    }
+}
