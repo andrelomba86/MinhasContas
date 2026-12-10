@@ -441,3 +441,41 @@ Total aproximado: **19–23 dias úteis** em tempo integral.
 4. Pagos e atrasados anteriores mantêm o valor da época.
 5. Reajuste com data futura fica para fase posterior.
 6. App local-only, sem internet, sem conta e sem servidor.
+
+---
+
+## 14. Status da execução
+
+Concluído nesta primeira etapa:
+
+- [x] Plano consolidado salvo no repositório.
+- [x] Repositório git inicializado.
+- [x] Projeto Android com Kotlin, Compose, Room, DataStore, Hilt e navegação.
+- [x] Modelo de dívidas, ocorrências e histórico de valores.
+- [x] Cálculo de recorrência mensal/anual com ajuste de fim de mês e ano bissexto.
+- [x] Tela inicial com alternância Lista/Mensal e persistência da preferência.
+- [x] Lista com atrasadas + próximos 30 dias e opção de mostrar pagos.
+- [x] Calendário mensal com indicadores, resumo e pagos atenuados.
+- [x] Cadastro de dívida única, mensal ou anual.
+- [x] Detalhe com pagamento, desfazer, alteração de valor e histórico.
+- [x] Configurações de antecedência padrão, horário do lembrete e privacidade.
+- [x] Testes unitários do cálculo de recorrência.
+- [x] Build debug e lint executados com sucesso.
+
+Próximas etapas:
+
+- [ ] AlarmManager, notificações e ação "Já paguei".
+- [ ] Reagendamento em boot, mudança de fuso e atualização do app.
+- [ ] WorkManager de reconciliação.
+- [ ] Onboarding e estado das permissões do Android.
+- [ ] Edição completa da dívida.
+- [ ] Testes instrumentados e de interface.
+- [ ] Exportação/importação de dados.
+- [ ] Preparação para publicação.
+
+Build validado com:
+
+```bash
+./gradlew :app:assembleDebug :app:testDebugUnitTest
+./gradlew :app:lintDebug
+```
