@@ -78,6 +78,7 @@ data class AppSettings(
     val showAmountOnLockScreen: Boolean = false,
     val overdueReminderEnabled: Boolean = false,
     val homeViewMode: HomeViewMode = HomeViewMode.LIST,
+    val onboardingCompleted: Boolean = false,
 )
 
 data class MonthSummary(

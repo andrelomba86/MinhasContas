@@ -48,6 +48,21 @@ class DebtRepository @Inject constructor(
 
     suspend fun getDebt(id: String): Debt? = debtDao.getById(id)?.toDomain()
 
+    suspend fun activeDebts(): List<Debt> = debtDao.getAllActive().map { it.toDomain() }
+
+    suspend fun pendingOccurrences(): List<Occurrence> =
+        occurrenceDao.getAllPending().map { it.toDomain() }
+
+    suspend fun getOccurrence(id: Long): Occurrence? =
+        occurrenceDao.getById(id)?.toDomain()
+
+    suspend fun occurrencesForDebt(debtId: String): List<Occurrence> =
+        occurrenceDao.getByDebt(debtId).map { it.toDomain() }
+
+    suspend fun markNotified(id: Long, notifiedAt: Instant) {
+        occurrenceDao.setNotifiedAt(id, notifiedAt)
+    }
+
     suspend fun createDebt(
         title: String,
         creditor: String?,
@@ -79,6 +94,72 @@ class DebtRepository @Inject constructor(
         return id
     }
 
+    suspend fun updateDebt(
+        debtId: String,
+        title: String,
+        creditor: String?,
+        amountCents: Long?,
+        recurrence: Recurrence,
+        firstDueDate: LocalDate,
+        leadDaysOverride: Int?,
+        notes: String?,
+    ): Boolean {
+        var updated = false
+        database.withTransaction {
+            val entity = debtDao.getById(debtId) ?: return@withTransaction
+            val now = Instant.now(clock)
+            val today = LocalDate.now(clock)
+            val amountChanged = entity.amountCents != amountCents
+            val scheduleChanged = entity.recurrence != recurrence ||
+                entity.firstDueDate != firstDueDate
+
+            if (amountChanged) {
+                historyDao.insert(
+                    DebtAmountHistoryEntity(
+                        debtId = debtId,
+                        previousAmountCents = entity.amountCents,
+                        newAmountCents = amountCents,
+                        changedAt = now,
+                    ),
+                )
+            }
+
+            val updatedEntity = entity.copy(
+                title = title.trim(),
+                creditor = creditor?.trim()?.takeIf { it.isNotBlank() },
+                amountCents = amountCents,
+                recurrence = recurrence,
+                firstDueDate = firstDueDate,
+                leadDaysOverride = leadDaysOverride,
+                notes = notes?.trim()?.takeIf { it.isNotBlank() },
+                updatedAt = now,
+            )
+            debtDao.update(updatedEntity)
+
+            if (scheduleChanged) {
+                occurrenceDao.deletePendingFrom(debtId, today)
+            }
+            if (amountChanged) {
+                occurrenceDao.updatePendingAmount(
+                    debtId = debtId,
+                    amountCents = amountCents,
+                    fromDate = today,
+                )
+            }
+            if (amountChanged || scheduleChanged) {
+                occurrenceDao.resetNotifiedFrom(debtId, today)
+            }
+            if (scheduleChanged) {
+                ensureOccurrencesForDebt(
+                    debt = updatedEntity.toDomain(),
+                    throughDate = today.plusDays(OCCURRENCE_HORIZON_DAYS),
+                )
+            }
+            updated = true
+        }
+        return updated
+    }
+
     suspend fun changeAmount(debtId: String, newAmountCents: Long?) {
         database.withTransaction {
             val entity = debtDao.getById(debtId) ?: return@withTransaction
@@ -101,6 +182,10 @@ class DebtRepository @Inject constructor(
             occurrenceDao.updatePendingAmount(
                 debtId = debtId,
                 amountCents = newAmountCents,
+                fromDate = LocalDate.now(clock),
+            )
+            occurrenceDao.resetNotifiedFrom(
+                debtId = debtId,
                 fromDate = LocalDate.now(clock),
             )
         }
@@ -151,7 +236,7 @@ class DebtRepository @Inject constructor(
     }
 
     suspend fun ensureAllOccurrences() {
-        val throughDate = LocalDate.now(clock).plusDays(31)
+        val throughDate = LocalDate.now(clock).plusDays(OCCURRENCE_HORIZON_DAYS)
         val debts = debtDao.getAllActive()
         debts.forEach { ensureOccurrencesForDebt(it.toDomain(), throughDate) }
     }
@@ -183,5 +268,9 @@ class DebtRepository @Inject constructor(
         if (missing.isNotEmpty()) {
             occurrenceDao.insertAll(missing)
         }
+    }
+
+    private companion object {
+        const val OCCURRENCE_HORIZON_DAYS = 397L
     }
 }

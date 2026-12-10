@@ -1,10 +1,13 @@
 package br.com.finn.ui.form
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import br.com.finn.data.repository.DebtRepository
 import br.com.finn.data.settings.SettingsRepository
+import br.com.finn.domain.model.Debt
 import br.com.finn.domain.model.Recurrence
+import br.com.finn.reminder.ReminderScheduler
 import br.com.finn.util.parseAmountToCents
 import br.com.finn.util.parseLeadDays
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -26,6 +29,8 @@ data class DebtFormState(
     val leadDaysText: String = "",
     val notes: String = "",
     val defaultLeadDays: Int = 3,
+    val isEditing: Boolean = false,
+    val isLoading: Boolean = false,
     val isSaving: Boolean = false,
     val error: String? = null,
     val saved: Boolean = false,
@@ -33,13 +38,23 @@ data class DebtFormState(
 
 @HiltViewModel
 class DebtFormViewModel @Inject constructor(
+    savedStateHandle: SavedStateHandle,
     private val repository: DebtRepository,
-    settingsRepository: SettingsRepository,
+    private val settingsRepository: SettingsRepository,
+    private val scheduler: ReminderScheduler,
     private val clock: Clock,
 ) : ViewModel() {
 
+    private val editingDebtId: String? = savedStateHandle.get<String>("debtId")
+        ?.takeIf { it.isNotBlank() }
+    private var originalDebt: Debt? = null
+
     private val _state = MutableStateFlow(
-        DebtFormState(firstDueDate = LocalDate.now(clock)),
+        DebtFormState(
+            firstDueDate = LocalDate.now(clock),
+            isEditing = editingDebtId != null,
+            isLoading = editingDebtId != null,
+        ),
     )
     val state: StateFlow<DebtFormState> = _state.asStateFlow()
 
@@ -47,6 +62,34 @@ class DebtFormViewModel @Inject constructor(
         viewModelScope.launch {
             settingsRepository.settings.collect { settings ->
                 _state.update { it.copy(defaultLeadDays = settings.defaultLeadDays) }
+            }
+        }
+
+        editingDebtId?.let { debtId ->
+            viewModelScope.launch {
+                val debt = repository.getDebt(debtId)
+                originalDebt = debt
+                _state.update { current ->
+                    if (debt == null) {
+                        current.copy(
+                            isLoading = false,
+                            error = "Dívida não encontrada.",
+                        )
+                    } else {
+                        current.copy(
+                            title = debt.title,
+                            creditor = debt.creditor.orEmpty(),
+                            amountText = debt.amountCents
+                                ?.let(::formatAmountInput)
+                                .orEmpty(),
+                            recurrence = debt.recurrence,
+                            firstDueDate = debt.firstDueDate,
+                            leadDaysText = debt.leadDaysOverride?.toString().orEmpty(),
+                            notes = debt.notes.orEmpty(),
+                            isLoading = false,
+                        )
+                    }
+                }
             }
         }
     }
@@ -67,6 +110,7 @@ class DebtFormViewModel @Inject constructor(
 
     fun save() {
         val current = _state.value
+        if (current.isLoading || current.isSaving) return
         if (current.title.isBlank()) {
             _state.update { it.copy(error = "Informe o nome da dívida.") }
             return
@@ -93,16 +137,38 @@ class DebtFormViewModel @Inject constructor(
         _state.update { it.copy(isSaving = true, error = null) }
         viewModelScope.launch {
             runCatching {
-                repository.createDebt(
-                    title = current.title,
-                    creditor = current.creditor,
-                    amountCents = amountCents,
-                    recurrence = current.recurrence,
-                    firstDueDate = current.firstDueDate,
-                    leadDaysOverride = leadDays,
-                    notes = current.notes,
-                )
+                if (editingDebtId != null) {
+                    val scheduleChanged = originalDebt?.let {
+                        it.recurrence != current.recurrence ||
+                            it.firstDueDate != current.firstDueDate
+                    } == true
+                    if (scheduleChanged) {
+                        scheduler.cancelNotificationsForDebt(editingDebtId)
+                    }
+                    val updated = repository.updateDebt(
+                        debtId = editingDebtId,
+                        title = current.title,
+                        creditor = current.creditor,
+                        amountCents = amountCents,
+                        recurrence = current.recurrence,
+                        firstDueDate = current.firstDueDate,
+                        leadDaysOverride = leadDays,
+                        notes = current.notes,
+                    )
+                    if (!updated) error("Dívida não encontrada.")
+                } else {
+                    repository.createDebt(
+                        title = current.title,
+                        creditor = current.creditor,
+                        amountCents = amountCents,
+                        recurrence = current.recurrence,
+                        firstDueDate = current.firstDueDate,
+                        leadDaysOverride = leadDays,
+                        notes = current.notes,
+                    )
+                }
             }.onSuccess {
+                runCatching { scheduler.reconcile() }
                 _state.update { it.copy(isSaving = false, saved = true) }
             }.onFailure { error ->
                 _state.update {
@@ -113,5 +179,11 @@ class DebtFormViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    private fun formatAmountInput(cents: Long): String {
+        val reais = cents / 100
+        val centavos = (cents % 100).toString().padStart(2, '0')
+        return "$reais,$centavos"
     }
 }

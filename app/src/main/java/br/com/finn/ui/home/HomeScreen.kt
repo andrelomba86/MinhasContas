@@ -24,6 +24,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material3.Card
@@ -42,6 +44,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,7 +84,7 @@ fun HomeScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Finn", fontWeight = FontWeight.Bold)
+                        Text("Minhas contas", fontWeight = FontWeight.Bold)
                         Text(
                             text = "Controle de dívidas",
                             style = MaterialTheme.typography.labelSmall,
@@ -128,6 +133,7 @@ fun HomeScreen(
                     onNextMonth = viewModel::nextMonth,
                     onToday = viewModel::goToToday,
                     onSelectDay = viewModel::selectDay,
+                    onClearDay = viewModel::clearSelectedDay,
                     onOpenDebt = onOpenDebt,
                     onMarkPaid = viewModel::markPaid,
                     onUndo = viewModel::undoPayment,
@@ -290,10 +296,12 @@ private fun MonthlyContent(
     onNextMonth: () -> Unit,
     onToday: () -> Unit,
     onSelectDay: (LocalDate) -> Unit,
+    onClearDay: () -> Unit,
     onOpenDebt: (String) -> Unit,
     onMarkPaid: (DueItem) -> Unit,
     onUndo: (DueItem) -> Unit,
 ) {
+    var calendarVisible by rememberSaveable { mutableStateOf(false) }
     val visibleItems = if (state.selectedDay != null) state.selectedDayItems else state.monthItems
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -309,13 +317,24 @@ private fun MonthlyContent(
             )
         }
         item {
-            CalendarCard(
-                month = state.month,
-                today = state.today,
-                selectedDay = state.selectedDay,
-                items = state.monthItems,
-                onSelectDay = onSelectDay,
+            CalendarToggleButton(
+                expanded = calendarVisible,
+                onClick = {
+                    calendarVisible = !calendarVisible
+                    if (!calendarVisible) onClearDay()
+                },
             )
+        }
+        if (calendarVisible) {
+            item {
+                CalendarCard(
+                    month = state.month,
+                    today = state.today,
+                    selectedDay = state.selectedDay,
+                    items = state.monthItems,
+                    onSelectDay = onSelectDay,
+                )
+            }
         }
         item {
             MonthSummaryCard(
@@ -396,6 +415,24 @@ private fun MonthHeader(
         }
         IconButton(onClick = onNextMonth) {
             Icon(Icons.Default.ChevronRight, contentDescription = "Próximo mês")
+        }
+    }
+}
+
+@Composable
+private fun CalendarToggleButton(
+    expanded: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(modifier = Modifier.fillMaxWidth()) {
+        TextButton(onClick = onClick) {
+            Icon(
+                imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(if (expanded) "Ocultar calendário" else "Mostrar calendário")
         }
     }
 }

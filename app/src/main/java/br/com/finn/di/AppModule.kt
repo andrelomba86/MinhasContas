@@ -12,6 +12,8 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
 import javax.inject.Singleton
 
 @Module
@@ -20,12 +22,18 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideClock(): Clock = Clock.systemDefaultZone()
+    fun provideClock(): Clock = object : Clock() {
+        override fun getZone(): ZoneId = ZoneId.systemDefault()
+
+        override fun withZone(zone: ZoneId): Clock = Clock.system(zone)
+
+        override fun instant(): Instant = Instant.now()
+    }
 
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): AppDatabase =
-        Room.databaseBuilder(context, AppDatabase::class.java, "finn.db").build()
+        Room.databaseBuilder(context, AppDatabase::class.java, "minhas_contas.db").build()
 
     @Provides
     fun provideDebtDao(database: AppDatabase): DebtDao = database.debtDao()

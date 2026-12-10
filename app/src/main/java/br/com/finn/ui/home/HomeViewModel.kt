@@ -12,6 +12,7 @@ import br.com.finn.domain.model.HomeViewMode
 import br.com.finn.domain.model.Occurrence
 import br.com.finn.domain.model.OccurrenceStatus
 import br.com.finn.domain.recurrence.RecurrenceCalculator
+import br.com.finn.reminder.ReminderScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -42,6 +43,7 @@ data class HomeUiState(
 class HomeViewModel @Inject constructor(
     private val repository: DebtRepository,
     private val settingsRepository: SettingsRepository,
+    private val scheduler: ReminderScheduler,
     private val clock: Clock,
 ) : ViewModel() {
 
@@ -86,11 +88,12 @@ class HomeViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            runCatching { repository.ensureAllOccurrences() }
+            runCatching { scheduler.reconcile() }
         }
     }
 
     fun setViewMode(mode: HomeViewMode) {
+        if (mode != HomeViewMode.MONTHLY) selectedDay.value = null
         viewModelScope.launch { settingsRepository.setHomeViewMode(mode) }
     }
 
@@ -113,6 +116,10 @@ class HomeViewModel @Inject constructor(
         selectedDay.update { current -> if (current == date) null else date }
     }
 
+    fun clearSelectedDay() {
+        selectedDay.value = null
+    }
+
     fun setShowPaid(value: Boolean) {
         showPaid.value = value
     }
@@ -121,13 +128,20 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             val id = item.occurrenceId
                 ?: repository.materializeOccurrence(item.debtId, item.dueDate)
-            if (id != null) repository.markPaid(id)
+            if (id != null) {
+                repository.markPaid(id)
+                scheduler.cancelOccurrenceNotification(id)
+                scheduler.reconcile()
+            }
         }
     }
 
     fun undoPayment(item: DueItem) {
         val id = item.occurrenceId ?: return
-        viewModelScope.launch { repository.markPending(id) }
+        viewModelScope.launch {
+            repository.markPending(id)
+            scheduler.reconcile()
+        }
     }
 
     private fun buildUiState(input: Inputs, showPaidValue: Boolean): HomeUiState {

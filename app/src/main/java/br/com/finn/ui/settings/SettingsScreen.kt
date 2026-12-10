@@ -1,5 +1,9 @@
 package br.com.finn.ui.settings
 
+import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,6 +27,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,18 +37,30 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import br.com.finn.domain.model.AppSettings
+import br.com.finn.util.canScheduleExactAlarms
+import br.com.finn.util.openExactAlarmSettings
+import br.com.finn.util.openNotificationSettings
+import kotlinx.coroutines.flow.collect
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
@@ -54,8 +72,29 @@ fun SettingsScreen(
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     var showTimePicker by remember { mutableStateOf(false) }
+    var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        uri?.let(viewModel::exportData)
+    }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) pendingImportUri = uri
+    }
+
+    LaunchedEffect(viewModel) {
+        viewModel.events.collect { event ->
+            when (event) {
+                is SettingsEvent.Message -> snackbarHostState.showSnackbar(event.text)
+            }
+        }
+    }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("Configurações", fontWeight = FontWeight.Bold) },
@@ -109,6 +148,16 @@ fun SettingsScreen(
                 },
             )
 
+            SettingRow(
+                title = "Testar notificação",
+                description = "Envia um lembrete de exemplo para conferir som e permissão.",
+                trailing = {
+                    TextButton(onClick = viewModel::sendTestNotification) {
+                        Text("Testar")
+                    }
+                },
+            )
+
             Text(
                 text = "Privacidade",
                 style = MaterialTheme.typography.titleSmall,
@@ -140,6 +189,16 @@ fun SettingsScreen(
             )
 
             Text(
+                text = "Permissões",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+
+            ReminderPermissionsCard()
+
+            Text(
                 text = "Dados",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
@@ -159,8 +218,38 @@ fun SettingsScreen(
                 )
             }
 
+            SettingRow(
+                title = "Exportar dados",
+                description = "Salva um backup JSON com dívidas, vencimentos e histórico.",
+                trailing = {
+                    TextButton(
+                        onClick = {
+                            exportLauncher.launch("minhas-contas-backup-${LocalDate.now()}.json")
+                        },
+                    ) {
+                        Text("Exportar")
+                    }
+                },
+            )
+
+            SettingRow(
+                title = "Importar dados",
+                description = "Substitui todos os dados atuais pelo arquivo escolhido.",
+                trailing = {
+                    TextButton(
+                        onClick = {
+                            importLauncher.launch(
+                                arrayOf("application/json", "text/plain"),
+                            )
+                        },
+                    ) {
+                        Text("Importar")
+                    }
+                },
+            )
+
             Text(
-                text = "Finn 0.1.0",
+                text = "Minhas contas 0.1.0",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 16.dp),
@@ -179,6 +268,100 @@ fun SettingsScreen(
             },
         )
     }
+
+    pendingImportUri?.let { uri ->
+        AlertDialog(
+            onDismissRequest = { pendingImportUri = null },
+            title = { Text("Importar backup?") },
+            text = {
+                Text(
+                    "Todos os dados atuais serão substituídos pelo conteúdo do arquivo escolhido. Essa ação não pode ser desfeita.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingImportUri = null
+                        viewModel.importData(uri)
+                    },
+                ) {
+                    Text("Importar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingImportUri = null }) {
+                    Text("Cancelar")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun ReminderPermissionsCard() {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var notificationsEnabled by remember {
+        mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled())
+    }
+    var exactAlarmsAllowed by remember {
+        mutableStateOf(canScheduleExactAlarms(context))
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                notificationsEnabled = NotificationManagerCompat.from(context)
+                    .areNotificationsEnabled()
+                exactAlarmsAllowed = canScheduleExactAlarms(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    PermissionRow(
+        title = "Notificações",
+        enabled = notificationsEnabled,
+        onOpen = { openNotificationSettings(context) },
+    )
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        PermissionRow(
+            title = "Alarmes exatos",
+            enabled = exactAlarmsAllowed,
+            onOpen = { openExactAlarmSettings(context) },
+        )
+    }
+}
+
+@Composable
+private fun PermissionRow(
+    title: String,
+    enabled: Boolean,
+    onOpen: () -> Unit,
+) {
+    SettingRow(
+        title = title,
+        description = if (enabled) {
+            "Permissão concedida."
+        } else {
+            "Necessária para os lembretes funcionarem corretamente."
+        },
+        trailing = {
+            if (enabled) {
+                Text(
+                    text = "Ativo",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            } else {
+                TextButton(onClick = onOpen) {
+                    Text("Permitir")
+                }
+            }
+        },
+    )
 }
 
 @Composable

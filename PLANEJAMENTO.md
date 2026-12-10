@@ -1,4 +1,4 @@
-# Finn — Planejamento do aplicativo Android
+# Minhas contas — Planejamento do aplicativo Android
 
 ## 1. Visão e escopo
 
@@ -458,19 +458,20 @@ Concluído nesta primeira etapa:
 - [x] Calendário mensal com indicadores, resumo e pagos atenuados.
 - [x] Cadastro de dívida única, mensal ou anual.
 - [x] Detalhe com pagamento, desfazer, alteração de valor e histórico.
-- [x] Configurações de antecedência padrão, horário do lembrete e privacidade.
+- [x] Configurações de antecedência padrão, horário do lembrete, privacidade e teste de notificação.
 - [x] Testes unitários do cálculo de recorrência.
-- [x] Build debug e lint executados com sucesso.
+- [x] AlarmManager, notificações e ação "Já paguei".
+- [x] Reagendamento em boot, mudança de fuso e atualização do app.
+- [x] WorkManager de reconciliação.
+- [x] Estado e atalhos das permissões do Android nas configurações.
+- [x] Onboarding de permissões com solicitação no primeiro uso.
+- [x] Edição completa da dívida, com regeneração dos pendentes futuros ao mudar recorrência ou vencimento.
+- [x] Exportação/importação manual em JSON via Storage Access Framework.
+- [x] Build debug, testes e lint executados com sucesso.
 
 Próximas etapas:
 
-- [ ] AlarmManager, notificações e ação "Já paguei".
-- [ ] Reagendamento em boot, mudança de fuso e atualização do app.
-- [ ] WorkManager de reconciliação.
-- [ ] Onboarding e estado das permissões do Android.
-- [ ] Edição completa da dívida.
 - [ ] Testes instrumentados e de interface.
-- [ ] Exportação/importação de dados.
 - [ ] Preparação para publicação.
 
 Build validado com:

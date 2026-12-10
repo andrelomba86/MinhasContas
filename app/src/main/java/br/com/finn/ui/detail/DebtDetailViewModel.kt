@@ -7,6 +7,7 @@ import br.com.finn.data.repository.DebtRepository
 import br.com.finn.domain.model.Debt
 import br.com.finn.domain.model.DebtAmountChange
 import br.com.finn.domain.model.Occurrence
+import br.com.finn.reminder.ReminderScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.SharingStarted
@@ -33,6 +34,7 @@ sealed interface DebtDetailEvent {
 class DebtDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val repository: DebtRepository,
+    private val scheduler: ReminderScheduler,
 ) : ViewModel() {
 
     private val debtId: String = checkNotNull(savedStateHandle["debtId"])
@@ -58,27 +60,41 @@ class DebtDetailViewModel @Inject constructor(
     )
 
     fun markPaid(occurrenceId: Long) {
-        viewModelScope.launch { repository.markPaid(occurrenceId) }
+        viewModelScope.launch {
+            repository.markPaid(occurrenceId)
+            scheduler.cancelOccurrenceNotification(occurrenceId)
+            scheduler.reconcile()
+        }
     }
 
     fun undoPayment(occurrenceId: Long) {
-        viewModelScope.launch { repository.markPending(occurrenceId) }
+        viewModelScope.launch {
+            repository.markPending(occurrenceId)
+            scheduler.reconcile()
+        }
     }
 
     fun changeAmount(amountCents: Long?) {
-        viewModelScope.launch { repository.changeAmount(debtId, amountCents) }
+        viewModelScope.launch {
+            repository.changeAmount(debtId, amountCents)
+            scheduler.reconcile()
+        }
     }
 
     fun archive() {
         viewModelScope.launch {
+            scheduler.cancelNotificationsForDebt(debtId)
             repository.archiveDebt(debtId)
+            scheduler.reconcile()
             eventsChannel.send(DebtDetailEvent.Archived)
         }
     }
 
     fun delete() {
         viewModelScope.launch {
+            scheduler.cancelNotificationsForDebt(debtId)
             repository.deleteDebt(debtId)
+            scheduler.reconcile()
             eventsChannel.send(DebtDetailEvent.Deleted)
         }
     }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -65,6 +66,7 @@ import java.time.LocalDate
 @Composable
 fun DebtDetailScreen(
     onBack: () -> Unit,
+    onEdit: () -> Unit,
     viewModel: DebtDetailViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -85,6 +87,12 @@ fun DebtDetailScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = onEdit) {
+                        Icon(
+                            Icons.Default.Edit,
+                            contentDescription = "Editar dívida",
+                        )
+                    }
                     IconButton(onClick = { showDeleteDialog = true }) {
                         Icon(
                             Icons.Default.Delete,
@@ -358,7 +366,7 @@ private fun OccurrenceRow(
                 if (status == DueStatus.PAID) {
                     TextButton(onClick = onUndo) { Text("Desfazer pagamento") }
                 } else {
-                    TextButton(onClick = onMarkPaid) { Text("Já paguei") }
+                    TextButton(onClick = onMarkPaid) { Text("Marcar pago") }
                 }
             }
         }

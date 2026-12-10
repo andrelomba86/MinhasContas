@@ -27,6 +27,7 @@ class SettingsRepository @Inject constructor(
         val showAmountOnLockScreen = booleanPreferencesKey("show_amount_on_lock_screen")
         val overdueReminderEnabled = booleanPreferencesKey("overdue_reminder_enabled")
         val homeViewMode = stringPreferencesKey("home_view_mode")
+        val onboardingCompleted = booleanPreferencesKey("onboarding_completed")
     }
 
     val settings: Flow<AppSettings> = context.settingsDataStore.data.map { prefs ->
@@ -39,6 +40,7 @@ class SettingsRepository @Inject constructor(
             homeViewMode = prefs[Keys.homeViewMode]
                 ?.let { runCatching { HomeViewMode.valueOf(it) }.getOrNull() }
                 ?: HomeViewMode.LIST,
+            onboardingCompleted = prefs[Keys.onboardingCompleted] ?: false,
         )
     }
 
@@ -62,6 +64,10 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setHomeViewMode(mode: HomeViewMode) {
         context.settingsDataStore.edit { it[Keys.homeViewMode] = mode.name }
+    }
+
+    suspend fun setOnboardingCompleted(completed: Boolean) {
+        context.settingsDataStore.edit { it[Keys.onboardingCompleted] = completed }
     }
 
     private companion object {
